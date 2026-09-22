@@ -4,3 +4,6 @@ Thumbs.db
 
 # Keep private bundled fonts out of the public theme repository
 fonts/
+
+# Local promotional exports, not part of the theme release
+promo/
