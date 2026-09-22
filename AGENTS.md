@@ -26,14 +26,14 @@ Ivory、Olive、Fig、Sky、Heather）、克制的链接与交互、纸张微质
 
 ## 可视化验证回路
 
-DEV_VAULT 通过 symlink 把本主题挂进 `../DEV_VAULT/.obsidian/themes/Folio`。改完
+DEV_VAULT 通过 symlink 把本主题挂进 `../../DEV_VAULT/.obsidian/themes/Folio`。改完
 `theme.css` 后：
 
 > ⚠️ **单分支迁移后 name 从 `Folio-dev` 改为 `Folio`**：DEV_VAULT 里原先的 symlink
 > 目录可能还叫 `Folio-dev`。需把 symlink 目录改名为 `Folio`（指向本工作区），否则
 > Obsidian 按 manifest name `Folio` 找不到主题目录。
 
-1. 在 `../DEV_VAULT/.obsidian/appearance.json` 把 `cssTheme` 切到 `Folio`
+1. 在 `../../DEV_VAULT/.obsidian/appearance.json` 把 `cssTheme` 切到 `Folio`
    （当前可能是别的主题），然后在 Obsidian 里 reload（`Cmd+R`）或外观设置切换主题。
 2. 用测试文档对照：`表格测试.md`、`按钮体系测试.md`、`可访问性测试.md`、
    `Anthropic Design Reference.md`（这份是本主题的设计基准）。
