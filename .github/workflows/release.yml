@@ -28,6 +28,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -47,6 +51,12 @@ jobs:
       - name: Read tag and manifest
         id: meta
         run: |
+          for field in name version minAppVersion author; do
+            if ! jq -e --arg field "$field" '.[$field] | if type == "string" then length > 0 else false end' manifest.json > /dev/null; then
+              echo "::error::manifest.json field '$field' must be a non-empty string."
+              exit 1
+            fi
+          done
           TAG="${GITHUB_REF#refs/tags/}"
           VERSION=$(jq -r '.version' manifest.json)
           NAME=$(jq -r '.name' manifest.json)
@@ -57,28 +67,43 @@ jobs:
           echo "Version:    $VERSION"
           echo "Name:       $NAME"
 
-      - name: Validate tag has no `v` prefix
+      - name: Validate tag and manifest.version format
         # Folio's de-index incident: a `v`-prefixed tag broke Obsidian's version lookup.
-        if: startsWith(steps.meta.outputs.tag, 'v') || startsWith(steps.meta.outputs.tag, 'V')
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          echo "::error::Tag '${{ steps.meta.outputs.tag }}' has a 'v' prefix. Obsidian matches the release tag to manifest.version verbatim — a 'v' prefix causes 'no GitHub release with that version'. Re-tag without the prefix."
-          exit 1
+          if ! [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$TAG' must match major.minor.patch using digits only, without a 'v' prefix."
+            exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::manifest.version '$VERSION' must match major.minor.patch using digits only, without a 'v' prefix."
+            exit 1
+          fi
 
       - name: Validate tag == manifest.version
         # The single most common release failure: tag and version drift.
-        if: steps.meta.outputs.tag != steps.meta.outputs.version
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          echo "::error::Tag '${{ steps.meta.outputs.tag }}' != manifest.version '${{ steps.meta.outputs.version }}'. They must be identical (Obsidian looks up the release by the exact version string)."
-          exit 1
+          if ! [ "$TAG" = "$VERSION" ]; then
+            echo "::error::Tag '$TAG' != manifest.version '$VERSION'. They must be identical (Obsidian looks up the release by the exact version string)."
+            exit 1
+          fi
 
       - name: Validate manifest name is "Folio"
-        # Obsidian review reads the manifest at the tagged commit. If name ≠ "Folio"
+        # Obsidian review reads main HEAD's manifest and installs read the release's. If name ≠ "Folio"
         # (e.g. a leftover "Folio-dev" from the old dual-branch workflow), the release is
         # rejected and the theme is pulled from the directory until fixed.
-        if: steps.meta.outputs.name != 'Folio'
+        env:
+          NAME: ${{ steps.meta.outputs.name }}
         run: |
-          echo "::error::manifest.json name is '${{ steps.meta.outputs.name }}', must be 'Folio'. Obsidian review reads the manifest at the tagged commit and rejects mismatches."
-          exit 1
+          if ! [ "$NAME" = "Folio" ]; then
+            echo "::error::manifest.json name is '$NAME', must be 'Folio'. Obsidian review and installs read manifest.json and reject mismatches."
+            exit 1
+          fi
 
       - name: Validate tagged commit is on main
         # Incident (1.4.6): `git push origin main --tags` — the main push was rejected
@@ -86,10 +111,12 @@ jobs:
         # tag pushes bypass fast-forward protection. The workflow then released a
         # dangling commit that was never on main. Enforce the single-branch invariant:
         # the tagged commit must be an ancestor of origin/main.
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           git fetch origin main --quiet
           if ! git merge-base --is-ancestor HEAD origin/main; then
-            echo "::error::Tagged commit $(git rev-parse --short HEAD) is NOT on main. Likely cause: 'git push origin main --tags' where the main push was rejected but the tag went through. Fix: git pull --rebase origin main && git push origin main, then git tag -f '${{ steps.meta.outputs.tag }}' && git push -f origin '${{ steps.meta.outputs.tag }}'."
+            echo "::error::Tagged commit $(git rev-parse --short HEAD) is NOT on main. Likely cause: 'git push origin main --tags' where the main push was rejected but the tag went through. Fix: git pull --rebase origin main && git push origin main, then git tag -f '$TAG' && git push -f origin '$TAG'."
             exit 1
           fi
           echo "Tagged commit is on main ✓"
@@ -97,9 +124,8 @@ jobs:
       - name: Validate theme.css has no external network resources
         # Review hard-rejects remote fonts/URLs. data: URIs are fine.
         run: |
-          if grep -nE '(url\(|@import)' theme.css \
-               | grep -v 'data:' \
-               | grep -vE '^\s*[0-9]+:\s*/\*'; then
+          if sed -E 's/url\("data:[^"]*"\)//g' theme.css \
+               | grep -niP '@import|url\([[:space:]"\x27]*+(?!data:|#)'; then
             echo "::error::theme.css references external network resources (lines above). Remove them — Obsidian review requires the theme to be fully self-contained."
             exit 1
           fi
@@ -107,7 +133,7 @@ jobs:
 
       - name: Validate required release files exist
         run: |
-          for f in theme.css manifest.json README.md screenshot.png; do
+          for f in theme.css manifest.json README.md README.zh-CN.md screenshot.png feature-artboard.png; do
             [ -f "$f" ] || { echo "::error::Missing required file: $f"; exit 1; }
           done
           echo "Required files present ✓"
@@ -119,9 +145,12 @@ jobs:
       #    in the repo but never enter the release.
       # ──────────────────────────────────────────────────────────────
       - name: Build release notes (from commits since last release)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           LAST_TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName' || true)
-          if [ -n "$LAST_TAG" ] && [ "$LAST_TAG" != "${{ steps.meta.outputs.tag }}" ]; then
+          if [ -n "$LAST_TAG" ] && [ "$LAST_TAG" != "$TAG" ]; then
             NOTES=$(git log --pretty=format:'- %s' "${LAST_TAG}..HEAD" 2>/dev/null | head -50)
           else
             NOTES=$(git log --pretty=format:'- %s' -5)
@@ -134,18 +163,21 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Create GitHub Release (latest, non-draft)
+        id: create_release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          # Whitelist of assets to attach. Only existing files are included.
+          # Whitelist of assets to attach. Every file is required.
           ASSETS=()
           for f in theme.css manifest.json README.md README.zh-CN.md screenshot.png feature-artboard.png; do
-            [ -f "$f" ] && ASSETS+=("$f")
+            [ -f "$f" ] || { echo "::error::Missing required file: $f"; exit 1; }
+            ASSETS+=("$f")
           done
 
-          gh release create "${{ steps.meta.outputs.tag }}" \
+          gh release create "$TAG" \
             --latest \
-            --title "${{ steps.meta.outputs.tag }}" \
+            --title "$TAG" \
             --notes "$RELEASE_NOTES" \
             "${ASSETS[@]}"
 
@@ -154,10 +186,12 @@ jobs:
       #    and the theme may be de-indexed — fail the job loud.
       # ──────────────────────────────────────────────────────────────
       - name: Self-check — tag, assets, draft status (with retry for API eventual consistency)
+        if: always() && steps.create_release.conclusion != 'skipped'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
+          FAILED=0
 
           # GitHub's APIs for /releases/latest, draft status, and asset indexing are
           # eventually-consistent: a freshly-created release can read back as draft=true
@@ -178,28 +212,32 @@ jobs:
               sleep $((attempt * 3))
             done
             echo "::error::$label did not converge to '$expected' after 8 attempts (last value: '$actual')."
-            exit 1
+            return 1
           }
 
           echo "=== Check 1: latest release tag == $TAG ==="
           poll_until "latest-tag" "$TAG" \
-            'gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq ".tag_name"'
+            'gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq ".tag_name"' || FAILED=1
 
-          echo "=== Check 2: required assets present (theme.css + manifest.json) ==="
-          # Returns "ok" only when both required assets are in the release; "" otherwise.
+          echo "=== Check 2: all six required assets present ==="
+          # Returns "ok" only when all required assets are in the release; "" otherwise.
           assets_ok() {
             local assets
             assets=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null) || return 0
-            for required in theme.css manifest.json; do
-              grep -qx "$required" <<<"$assets" || return 0
+            for required in theme.css manifest.json README.md README.zh-CN.md screenshot.png feature-artboard.png; do
+              grep -Fxq -- "$required" <<<"$assets" || return 0
             done
             echo "ok"
           }
-          poll_until "required-assets" "ok" 'assets_ok'
+          poll_until "required-assets" "ok" 'assets_ok' || FAILED=1
 
           echo "=== Check 3: not a draft ==="
           poll_until "draft=false" "false" \
-            'gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[]|select(.tag_name==\"$TAG\")|.draft"'
+            'gh release view "$TAG" --json isDraft --jq ".isDraft"' || FAILED=1
+
+          if [ "$FAILED" -ne 0 ]; then
+            exit 1
+          fi
 
           echo ""
           echo "All release-compliance checks passed."

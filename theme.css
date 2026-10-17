@@ -759,7 +759,7 @@ a.tag,
 
 /* 行内代码（编辑器 + 阅读模式统一） */
 .cm-inline-code,
-.cm-s-obsidian .cm-inline-code,
+.cm-s-obsidian span.cm-inline-code,
 .markdown-rendered code {
   font-family: var(--font-monospace-theme);
   background: var(--background-secondary-alt);
@@ -927,6 +927,17 @@ hr,
 .markdown-rendered blockquote a.tag,
 a.tag {
   color: var(--tag-color) !important;
+}
+
+/* 阅读模式：上面的链接规则带 !important 的 background/padding 会压掉胶囊，在此还原 */
+.markdown-rendered a.tag {
+  background: var(--tag-background) !important;
+  padding: 3px 10px !important;
+}
+
+.markdown-rendered a.tag:hover {
+  background: var(--tag-background-hover) !important;
+  color: var(--tag-color-hover) !important;
 }
 
 .tag:hover {
@@ -1484,7 +1495,7 @@ input[type='range']::-webkit-slider-thumb:hover {
   flex: 0 0 auto;
 }
 .callout mark {
-  background: var(--callout-mark-bg);
+  background: var(--callout-mark-bg, var(--text-highlight-bg));
   color: inherit;
   border-radius: 2px;
 }
@@ -2172,7 +2183,7 @@ input.prompt-input:focus-visible {
 
 /* ── 高对比度模式支持 ───────────────────────────────────── */
 
-@media (prefers-contrast: high) {
+@media (prefers-contrast: more) {
   body.theme-light {
     /* 亮色模式：提升文字与背景对比度 */
     --text-normal:          #000000;  /* 纯黑文字 */
@@ -2231,6 +2242,17 @@ input.prompt-input:focus-visible {
   .clickable-icon:hover,
   .nav-file-title:hover {
     transition: none;
+  }
+
+  /* 多数过渡走 --anim-* token，置零即可；侧栏工具条的过渡写死且带 !important，需更高特异性 */
+  body {
+    --anim-fast: 0s;
+    --anim-medium: 0s;
+  }
+
+  body .workspace-split.mod-left-split .nav-buttons-container,
+  body .workspace-split.mod-right-split .nav-buttons-container {
+    transition: none !important;
   }
 }
 
@@ -2637,7 +2659,8 @@ select {
    ════════════════════════════════════════════════════════════ */
 
 @media print {
-  body { background: white; color: #141413; }
+  body.theme-light,
+  body.theme-dark { background: white; color: #141413; }
 
   /* 纸张噪点纹理不进 PDF（否则底子发灰且增大文件体积） */
   .markdown-preview-view,
@@ -2652,6 +2675,7 @@ select {
     --background-primary-alt:     #F0EEE6;
     --background-secondary-alt:   #E8E6DC;
     --background-modifier-border: rgba(20, 20, 19, 0.08);
+    --background-modifier-form-field: #FFFFFF;
     --text-normal:  #3D3D3A;
     --text-muted:   #5E5D59;
     --text-faint:   var(--slate-light);

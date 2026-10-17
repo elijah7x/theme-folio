@@ -34,7 +34,7 @@ Headings and body text share a sans-serif family by default. This keeps mixed La
 - **Links and tags:** links inherit the text color until hover; tags use a pale clay tint
 - **Tasks:** circular checkboxes fill with Clay, while completed items fade without a strikethrough
 - **Navigation:** slim Clay indicators mark the current file and outline position
-- **Callouts:** eleven semantic colors use light tints and a narrow accent edge
+- **Callouts:** 11 Callout types share 7 semantic colors, with light tints and a narrow accent edge
 - **Code:** warm syntax colors distinguish keywords, strings, numbers, comments, and symbols
 - **Paper texture:** a fine grain sits inside the reading surface and stays out of print and PDF output
 
