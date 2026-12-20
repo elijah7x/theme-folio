@@ -73,4 +73,4 @@ Folio 保留一个明确的默认外观。仓库附带几种有边界的变化�
 
 ## 许可证
 
-[MIT](LICENSE)
+[MITNC-1.0](LICENSE) — https://github.com/the-shop/mitnc
